@@ -105,6 +105,14 @@ export async function lookupIsbn(isbn, opts = {}) {
   ]);
 }
 
+// Katalog: weitere Titel einer Person / Neuerscheinungen eines Verlags
+export async function catalog(action, name) {
+  return Promise.race([
+    req('POST', '/functions/v1/isbn-lookup', { body: { action, name } }),
+    new Promise((_, rej) => setTimeout(() => rej(new ApiError('Zeitüberschreitung beim Abfragen', 504)), 90000))
+  ]);
+}
+
 // Eigenes Cover (Foto) in den Speicher legen
 export async function uploadCover(path, blob) {
   if (session && session.expires_at - 30 < Date.now() / 1000) await refresh();

@@ -143,3 +143,24 @@ drop policy if exists sd_read on public.shelf_decor;
 create policy sd_read on public.shelf_decor for select to authenticated using (true);
 drop policy if exists sd_write on public.shelf_decor;
 create policy sd_write on public.shelf_decor for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- ===== Katalog-Zwischenspeicher (nur der ISBN-Dienst liest/schreibt) =====
+create table if not exists public.catalog_cache (
+  key text primary key,
+  data jsonb not null,
+  fetched_at timestamptz not null default now()
+);
+alter table public.catalog_cache enable row level security;
+
+-- ===== Lieblingsverlage je Person =====
+create table if not exists public.favorite_publishers (
+  user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  name text not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, name)
+);
+alter table public.favorite_publishers enable row level security;
+drop policy if exists fp_read on public.favorite_publishers;
+create policy fp_read on public.favorite_publishers for select to authenticated using (true);
+drop policy if exists fp_write on public.favorite_publishers;
+create policy fp_write on public.favorite_publishers for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());

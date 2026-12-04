@@ -5,6 +5,7 @@ import { parseCsv, fromBookology, toCsv } from './csv.js';
 import { shiftAnchor, lastPage, dailyMap } from './stats.js';
 import { startScanner, stopScanner, decodePhoto, beep } from './scan.js';
 import * as V from './views.js';
+import { PRIZES, prizeOf } from './prizes.js';
 
 const PREFS = 'bt_prefs_v1';
 const S = {
@@ -15,7 +16,8 @@ const S = {
   stats: { period: 'month', anchor: today(), color: 'category' },
   add: { tab: 'scan', defStatus: 'shelf', defFormat: 'softcover', busy: false, last: null },
   loginError: '', loginBusy: false, openId: null, enriching: false,
-  deco: { rows: [], edit: false, sel: null, pos: {}, layout: [], width: 0, addMode: 'place' }
+  deco: { rows: [], edit: false, sel: null, pos: {}, layout: [], width: 0, addMode: 'place' },
+  cat: { author: {}, pub: {} }, favPubs: [], favFilter: '', pubMore: false, prizeYear: 0, prizeAll: false, phasesOpen: false
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(PREFS) || '{}').ui || {}); } catch { /* egal */ }
 const savePrefs = () => { try { localStorage.setItem(PREFS, JSON.stringify({ ui: { layout: S.layout, filter: { ...S.filter, q: '' }, tab: S.tab, stats: { ...S.stats, anchor: today() } } })); } catch { /* egal */ } };
@@ -44,7 +46,7 @@ function filtered() {
   const q = S.filter.q.trim().toLowerCase();
   const key = (e) => (e.status === 'reading' ? '9' : '0') + (e.finished_at || e.started_at || e.created_at || '').slice(0, 10);
   return visibleEntries()
-    .filter((e) => S.filter.status === 'all' || e.status === S.filter.status)
+    .filter((e) => S.filter.status === 'all' || (S.filter.status === 'prize' ? !!prizeOf(e.book) : e.status === S.filter.status))
     .filter((e) => !q || [e.book.title, e.book.subtitle, e.book.authors, e.book.isbn13, e.category, e.reading_series].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (key(a) < key(b) ? 1 : -1));
 }
@@ -58,11 +60,13 @@ function render() {
   let html;
   if (S.tab === 'stats') html = V.statsView(S, ents);
   else if (S.tab === 'reading') html = V.readingView(S, ents);
-  else if (S.tab === 'reco') html = V.recoView(S, entries());
+  else if (S.tab === 'reco') { html = V.recoView(S, entries()); loadFavCatalogs(); }
   else {
     const counts = { all: ents.length };
     for (const e of ents) counts[e.status] = (counts[e.status] || 0) + 1;
     ['reading', 'finished', 'shelf', 'wishlist', 'abandoned'].forEach((k) => { counts[k] = counts[k] || 0; });
+    counts.prize = ents.filter((e) => prizeOf(e.book)).length;
+    if (S.filter.status === 'prize' && !counts.prize) S.filter.status = 'all';
     html = V.shelfShell(S, counts);
   }
   app.innerHTML = html + V.navView(S.tab) + (ro() ? '' : V.fabView());
@@ -95,8 +99,81 @@ function openAbandon(e) {
 function openBook(id) {
   const e = entries().find((x) => x.id === id); if (!e) return;
   const top = openSheetEl ? openSheetEl.scrollTop : 0;
+  if (S.openId !== id) S.pubMore = false;
   S.openId = id; openSheet(V.bookSheet(S, e));
   if (openSheetEl) openSheetEl.scrollTop = top;
+  loadBookCatalog(e);
+}
+
+/* ---------- Katalog: Mehr von … / Neu bei … ---------- */
+const CAT_KEY = 'bt_cat_v1', CAT_TTL = 3 * 864e5;
+try {
+  const c = JSON.parse(localStorage.getItem(CAT_KEY) || '{}');
+  for (const kind of ['author', 'pub']) for (const [k, v] of Object.entries(c[kind] || {})) if (Date.now() - v.t < CAT_TTL) S.cat[kind][k] = v.data;
+} catch { /* egal */ }
+function saveCat() {
+  try {
+    const out = { author: {}, pub: {} };
+    for (const kind of ['author', 'pub']) for (const [k, v] of Object.entries(S.cat[kind])) if (v && !v.loading && !v.error) out[kind][k] = { t: v.t || Date.now(), data: v };
+    localStorage.setItem(CAT_KEY, JSON.stringify(out));
+  } catch { /* egal */ }
+}
+let catChain = Promise.resolve();
+// Abfragen nacheinander (die Nationalbibliothek drosselt parallele Anfragen)
+function fetchCat(kind, name, force) {
+  const k = V.tkey(name);
+  const have = S.cat[kind][k];
+  if (!name || (have && !force && (have.loading || !have.error))) return catChain;
+  S.cat[kind][k] = { loading: true };
+  catChain = catChain.then(async () => {
+    try {
+      const r = await api.catalog(kind === 'author' ? 'author' : 'publisher', name);
+      S.cat[kind][k] = r && r.diag && r.diag !== 'ok' && !(r.works || r.items || []).length ? { error: r.diag } : { ...r, t: Date.now() };
+    } catch (e) { S.cat[kind][k] = { error: errMsg(e) }; }
+    saveCat();
+    refreshCatalogViews();
+  });
+  return catChain;
+}
+function refreshCatalogViews() {
+  const e = S.openId && entries().find((x) => x.id === S.openId);
+  if (e) {
+    const a = $('#catAuthor'), p = $('#catPub');
+    if (a) a.innerHTML = V.authorSection(S, e);
+    if (p) p.innerHTML = V.publisherSection(S, e);
+  }
+  if (S.tab === 'reco' && !S.openId) { const y = window.scrollY; $('#app').innerHTML = V.recoView(S, entries()) + V.navView(S.tab) + (ro() ? '' : V.fabView()); window.scrollTo(0, y); }
+}
+function loadBookCatalog(e) {
+  const a = V.authorOf(e.book), p = V.pubOf(e.book);
+  if (a && !S.cat.author[V.tkey(a)]) fetchCat('author', a);
+  if (p && !S.cat.pub[V.tkey(p)]) fetchCat('pub', p);
+  refreshCatalogViews();
+}
+function loadFavCatalogs() {
+  for (const n of S.favPubs) if (!S.cat.pub[V.tkey(n)]) fetchCat('pub', n);
+}
+function catItem(src, k, i) {
+  if (src === 'author') { const c = S.cat.author[k]; const w = c && c.works && c.works[i]; return w ? { ...w, authors: c.name } : null; }
+  if (src === 'pub') { const c = S.cat.pub[k]; return c && c.items ? c.items[i] : null; }
+  if (src === 'prize') { const p = PRIZES[i]; return p ? { isbn: p.isbn, title: p.title, authors: p.author, publisher: p.publisher, year: Number(p.month.slice(0, 4)), pages: p.pages } : null; }
+  return null;
+}
+async function addFromCatalog(it) {
+  if (!it || !isbn13Valid(it.isbn)) throw new Error('Für diesen Titel fehlt eine gültige ISBN.');
+  const r = await addBook({ isbn13: it.isbn, title: it.title, subtitle: null, authors: it.authors || null, publisher: it.publisher || null, pub_year: it.year || null, pages: it.pages || null }, 'wishlist', 'hardcover');
+  toast(r.dup ? 'Schon in deiner Bibliothek.' : '„' + it.title + '“ steht auf der Wunschliste.');
+}
+async function toggleFav(name) {
+  if (S.favPubs.includes(name)) {
+    await api.remove('favorite_publishers', { user_id: 'eq.' + S.me.id, name: 'eq.' + name });
+    S.favPubs = S.favPubs.filter((n) => n !== name);
+    toast(name + ' ist kein Lieblingsverlag mehr.');
+  } else {
+    await api.upsert('favorite_publishers', [{ user_id: S.me.id, name }], 'user_id,name');
+    S.favPubs = [...S.favPubs, name].sort((a, b) => a.localeCompare(b, 'de'));
+    toast(name + ' ist jetzt Lieblingsverlag.');
+  }
 }
 
 /* ---------- Daten laden ---------- */
@@ -105,10 +182,12 @@ async function loadShared() {
   S.profiles = profiles; S.books = new Map(books.map((b) => [b.id, b]));
 }
 async function loadUser(uid) {
-  const [ub, logs, deco] = await Promise.all([
+  const [ub, logs, deco, fav] = await Promise.all([
     api.selectAll('user_books', { user_id: 'eq.' + uid }), api.selectAll('reading_logs', { user_id: 'eq.' + uid }),
-    api.selectAll('shelf_decor', { user_id: 'eq.' + uid }).catch((e) => { console.warn('Deko nicht geladen', e); return []; })
+    api.selectAll('shelf_decor', { user_id: 'eq.' + uid }).catch((e) => { console.warn('Deko nicht geladen', e); return []; }),
+    api.selectAll('favorite_publishers', { user_id: 'eq.' + uid }).catch((e) => { console.warn('Favoriten nicht geladen', e); return []; })
   ]);
+  S.favPubs = fav.map((f) => f.name).sort((a, b) => a.localeCompare(b, 'de'));
   S.ub = ub; S.logs = logs; S.deco.rows = deco; S.deco.sel = null; S.deco.edit = false;
 }
 async function boot() {
@@ -402,7 +481,22 @@ document.addEventListener('click', (ev) => {
       case 'decopick': await addDecor(v, Number(el.dataset.shelf)); break;
       case 'decomove': await moveDecor(v); break;
       case 'decodel': await delDecor(); break;
-      case 'closeSheet': closeSheet(); break;
+      case 'closeSheet': closeSheet(); if (S.tab === 'reco') render(); break;
+      case 'jump': { const t = $('#' + el.dataset.to); if (t && openSheetEl) openSheetEl.scrollTo({ top: t.offsetTop - 60, behavior: 'smooth' }); break; }
+      case 'catadd': {
+        if (ro()) break;
+        el.disabled = true; el.textContent = '…';
+        await addFromCatalog(catItem(el.dataset.src, el.dataset.k, Number(el.dataset.i)));
+        if (S.openId) refreshCatalogViews(); else render();
+        break;
+      }
+      case 'catretry': { const e = entries().find((x) => x.id === S.openId); if (e) { if (el.dataset.src === 'author') fetchCat('author', V.authorOf(e.book), true); else fetchCat('pub', V.pubOf(e.book), true); refreshCatalogViews(); } break; }
+      case 'favpub': { if (ro()) break; await toggleFav(el.dataset.name); refreshCatalogViews(); break; }
+      case 'pubmore': S.pubMore = !S.pubMore; refreshCatalogViews(); break;
+      case 'prizeyear': S.prizeYear = Number(v); render(); break;
+      case 'prizeall': S.prizeAll = !S.prizeAll; render(); break;
+      case 'favfilter': S.favFilter = v || ''; render(); break;
+      case 'phasesfold': S.phasesOpen = !el.parentElement.open; break;
       case 'blurb': { const d = $('#blurb'); const open = d.classList.toggle('open'); el.textContent = open ? 'Weniger anzeigen' : 'Mehr anzeigen'; break; }
       case 'day': {
         const date = el.dataset.date, byId = new Map(entries().map((u) => [u.id, u]));

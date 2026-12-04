@@ -119,6 +119,107 @@ function htmlToText(html) {
   return t.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+// ===== Katalog: Werke einer Person, Neuerscheinungen eines Verlags (DNB, MARC21-xml) =====
+function splitRecords(xml) {
+  return String(xml || '').split(/<record\s+xmlns="http:\/\/www\.loc\.gov\/MARC21\/slim"[^>]*>/).slice(1);
+}
+function numberOfRecords(xml) {
+  const m = /<numberOfRecords>(\d+)<\/numberOfRecords>/.exec(String(xml || ''));
+  return m ? Number(m[1]) : 0;
+}
+const control = (rec, tag) => { const m = new RegExp('<(?:\\w+:)?controlfield[^>]*tag="' + tag + '"[^>]*>([^<]*)<').exec(rec); return m ? m[1] : ''; };
+const titleKey = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '');
+
+// Kurzfassung eines Datensatzes
+function briefRecord(rec) {
+  const f245 = fields(rec, '245')[0] || '';
+  const title = clean((sub(f245, 'a')[0] || '').replace(/\s*\[[^\]]*\]/g, ''));
+  if (!title) return null;
+  let isbn = '';
+  for (const b of fields(rec, '020')) {
+    for (const a of sub(b, 'a')) { const n = normalizeIsbn(a); if (isbn13Valid(n)) { isbn = n; break; } }
+    if (isbn) break;
+  }
+  const people = [];
+  const f100 = fields(rec, '100')[0];
+  if (f100 && sub(f100, 'a')[0]) people.push({ name: flipName(sub(f100, 'a')[0]), role: sub(f100, '4')[0] || 'aut' });
+  fields(rec, '700').forEach((b) => { if (sub(b, 'a')[0]) people.push({ name: flipName(sub(b, 'a')[0]), role: sub(b, '4')[0] || '' }); });
+  const pub = fields(rec, '264')[0] || fields(rec, '260')[0] || '';
+  const yr = (sub(pub, 'c')[0] || '').match(/\d{4}/);
+  const pg = (sub(fields(rec, '300')[0] || '', 'a')[0] || '').match(/(\d{1,5})\s*(?:Seiten|S\.)/i);
+  const f008 = control(rec, '008');
+  const lang = (fields(rec, '041')[0] && sub(fields(rec, '041')[0], 'a')[0]) || f008.slice(35, 38) || '';
+  let wn = '';
+  for (const b of fields(rec, '653')) { const m = /\(VLB-WN\)(\d{4})/.exec(sub(b, 'a').join(' ')); if (m) { wn = m[1]; break; } }
+  const planned = ((fields(rec, '263')[0] && sub(fields(rec, '263')[0], 'a')[0]) || '').replace(/\D/g, '');
+  const created = /^\d{6}/.test(f008) ? '20' + f008.slice(0, 4) : '';
+  const ym = planned.length >= 6 ? planned.slice(0, 6) : created;
+  const f240 = fields(rec, '240')[0];
+  const origLang = (fields(rec, '041')[0] && sub(fields(rec, '041')[0], 'h')[0]) || '';
+  return {
+    isbn, title, subtitle: clean(sub(f245, 'b')[0] || '') || undefined,
+    authors: people.filter((p) => p.role === 'aut').map((p) => p.name),
+    people, publisher: clean(sub(pub, 'b')[0] || '') || undefined,
+    year: yr ? Number(yr[0]) : undefined, pages: pg ? Number(pg[1]) : undefined,
+    lang, origLang, wn, ym: ym ? ym.slice(0, 4) + '-' + ym.slice(4, 6) : '', original: f240 ? clean(sub(f240, 'a')[0] || '') : ''
+  };
+}
+
+const sameName = (a, b) => titleKey(a) === titleKey(b);
+// Werke einer Person: nur deutsche Buchausgaben, je Titel einmal (älteste Ausgabe = Erscheinungsjahr)
+function authorWorks(xmls, name, nowYm) {
+  const groups = new Map(), originals = new Set(), origLangs = new Set();
+  for (const xml of xmls) for (const rec of splitRecords(xml)) {
+    const r = briefRecord(rec); if (!r || !r.isbn) continue;
+    if (!r.authors.some((a) => sameName(a, name))) continue;
+    if (r.lang && r.lang !== 'ger') continue;
+    if (r.wn && !/^[12]/.test(r.wn)) continue; // Kalender, Hörbücher, Non-Books raus
+    if (nowYm && r.ym && r.ym > nowYm && !r.year) continue;
+    if (r.original) originals.add(titleKey(r.original));
+    if (r.origLang) origLangs.add(r.origLang);
+    const k = titleKey(r.title);
+    const g = groups.get(k);
+    if (!g) { groups.set(k, { ...r, firstYear: r.year }); continue; }
+    if (r.year && (!g.firstYear || r.year < g.firstYear)) g.firstYear = r.year;
+    // bevorzugt gebundene Ausgabe (WN 1…), sonst die neueste
+    const better = (r.wn.startsWith('1') && !g.wn.startsWith('1')) || (r.wn[0] === g.wn[0] && (r.year || 0) > (g.year || 0));
+    if (better) groups.set(k, { ...r, firstYear: g.firstYear });
+  }
+  const nowY = nowYm ? Number(nowYm.slice(0, 4)) : 9999;
+  const works = [...groups.values()].filter((g) => !(g.firstYear > nowY)).map((g) => ({
+    isbn: g.isbn, title: g.title, subtitle: g.subtitle, year: g.firstYear || g.year, publisher: g.publisher, pages: g.pages, lang: 'ger'
+  })).sort((a, b) => (b.year || 0) - (a.year || 0));
+  return { works, originals: [...originals], origLangs: [...origLangs] };
+}
+
+// Neuerscheinungen eines Verlags: Erzählende Literatur (WN 111x, gebunden/broschiert), erschienen in den letzten 24 Monaten
+function publisherNews(xmls, nowYm, months = 24) {
+  const [y, m] = nowYm.split('-').map(Number);
+  const from = new Date(y, m - 1 - months, 1), fromYm = from.getFullYear() + '-' + String(from.getMonth() + 1).padStart(2, '0');
+  const seen = new Set(), out = [];
+  for (const xml of xmls) for (const rec of splitRecords(xml)) {
+    const r = briefRecord(rec); if (!r || !r.isbn) continue;
+    if (!/^1(11)\d$/.test(r.wn)) continue;
+    if (r.lang && r.lang !== 'ger') continue;
+    if (!r.ym || r.ym > nowYm || r.ym < fromYm) continue;
+    const k = titleKey(r.title); if (seen.has(k)) continue; seen.add(k);
+    out.push({ isbn: r.isbn, title: r.title, subtitle: r.subtitle, authors: r.authors.join(', '), publisher: r.publisher, year: r.year, pages: r.pages, ym: r.ym });
+  }
+  return out.sort((a, b) => (a.ym < b.ym ? 1 : a.ym > b.ym ? -1 : 0));
+}
+
+// Verlagsname für die Suche: Zusätze wie „E-Book“, „Verlag“, „GmbH“ entfernen
+function publisherQueryName(p) {
+  return String(p || '').replace(/\b(e-?book|taschenbuch|verlag(?:sgruppe)?|gmbh|& co\.? kg|kg|ag|literaturverlag|buchverlag)\b/gi, ' ')
+    .replace(/\s*[,;].*$/, '').replace(/\s+/g, ' ').trim();
+}
+// „Heinz Strunk“ -> „Strunk, Heinz“
+function dnbName(n) {
+  n = String(n || '').split(/[,;]| und /)[0].trim();
+  const p = n.split(/\s+/); if (p.length < 2) return n;
+  return p[p.length - 1] + ', ' + p.slice(0, -1).join(' ');
+}
+
 // ===== Handler (Deno / Supabase Edge Function) =====
 // deno-lint-ignore-file no-explicit-any
 
@@ -291,17 +392,128 @@ async function cacheCover(isbn: string, candidates: string[], tried: string[]): 
   return null;
 }
 
+// ===== Katalog: weitere Titel, Verlags-Neuerscheinungen =====
+const SB_URL = () => Deno.env.get('SUPABASE_URL') || '';
+const SB_KEY = () => Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function cacheGet(key: string, maxAgeH: number): Promise<any> {
+  try {
+    const r = await fetchT(SB_URL() + '/rest/v1/catalog_cache?select=data,fetched_at&key=eq.' + encodeURIComponent(key), 4000, { headers: { apikey: SB_KEY(), Authorization: 'Bearer ' + SB_KEY() } });
+    if (!r.ok) return null;
+    const [row] = await r.json();
+    if (!row || Date.now() - new Date(row.fetched_at).getTime() > maxAgeH * 3600e3) return null;
+    return row.data;
+  } catch { return null; }
+}
+async function cachePut(key: string, data: unknown) {
+  try {
+    await fetchT(SB_URL() + '/rest/v1/catalog_cache?on_conflict=key', 4000, {
+      method: 'POST',
+      headers: { apikey: SB_KEY(), Authorization: 'Bearer ' + SB_KEY(), 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([{ key, data, fetched_at: new Date().toISOString() }])
+    });
+  } catch { /* egal */ }
+}
+
+// DNB drosselt parallele Abfragen: immer nacheinander, mit kurzer Pause und Wiederholung bei 429
+async function dnbSearch(cql: string, start = 1, max = 100): Promise<{ ok: boolean; status: number; text: string }> {
+  const url = 'https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&recordSchema=MARC21-xml&maximumRecords=' + max + '&startRecord=' + start + '&query=' + encodeURIComponent(cql);
+  for (let i = 0; i < 3; i++) {
+    const r = await getOnce(url, 15000);
+    if (r.ok || (r.status !== 429 && r.status < 500 && r.status !== 0)) return r;
+    await pause(1500 * (i + 1));
+  }
+  return { ok: false, status: 429, text: '' };
+}
+async function dnbAll(cql: string, maxPages: number): Promise<{ xmls: string[]; total: number; diag: string }> {
+  const xmls: string[] = [];
+  let total = 0, diag = 'ok';
+  for (let p = 0; p < maxPages; p++) {
+    if (p) await pause(400);
+    const r = await dnbSearch(cql, p * 100 + 1, 100);
+    if (!r.ok) { diag = 'DNB HTTP ' + r.status; break; }
+    xmls.push(r.text);
+    total = numberOfRecords(r.text);
+    if ((p + 1) * 100 >= total) break;
+  }
+  return { xmls, total, diag };
+}
+const nowYm = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+
+async function authorCatalog(name: string) {
+  const { xmls, diag } = await dnbAll('per="' + dnbName(name) + '" and mat=books', 3);
+  const { works, originals, origLangs } = authorWorks(xmls, name, nowYm());
+  let english: any[] = [];
+  // Englische Originale nur, wenn die Person aus dem Englischen übersetzt wird (oder gar keine deutschen Ausgaben hat)
+  if (origLangs.includes('eng') || !works.length) {
+    const r = await getText('https://openlibrary.org/search.json?author=' + encodeURIComponent(name) + '&fields=title,first_publish_year,language,isbn,author_name&limit=60', 8000);
+    if (r.ok) {
+      let j: any = {};
+      try { j = JSON.parse(r.text); } catch { /* leer */ }
+      const known = new Set([...works.map((w: any) => titleKey(w.title)), ...originals]);
+      const seen = new Set<string>();
+      for (const d of j.docs || []) {
+        const langs: string[] = d.language || [];
+        if (!langs.includes('eng') || langs.includes('ger')) continue;
+        if (!(d.author_name || []).some((a: string) => titleKey(a) === titleKey(name))) continue;
+        const k = titleKey(d.title); if (!k || known.has(k) || seen.has(k)) continue;
+        const isbn = (d.isbn || []).map((x: string) => normalizeIsbn(x)).find((x: string) => isbn13Valid(x));
+        if (!isbn) continue;
+        seen.add(k);
+        english.push({ isbn, title: d.title, year: d.first_publish_year, lang: 'eng' });
+      }
+      english = english.sort((a, b) => (b.year || 0) - (a.year || 0)).slice(0, 15);
+    }
+  }
+  return { name, works: [...works, ...english].sort((a: any, b: any) => (b.year || 0) - (a.year || 0)).slice(0, 40), diag };
+}
+
+async function publisherCatalog(raw: string) {
+  const q = publisherQueryName(raw);
+  if (!q) return { name: raw, literary: false, items: [], diag: 'kein Name' };
+  const y = new Date().getFullYear();
+  const base = 'vlg="' + q + '" and mat=books and jhr>=' + (y - 1);
+  const all = await dnbSearch(base, 1, 1); await pause(400);
+  const lit = await dnbSearch(base + ' and sgt=B', 1, 1);
+  if (!all.ok || !lit.ok) return { name: q, literary: false, items: [], diag: 'DNB HTTP ' + (all.ok ? lit.status : all.status), retry: true };
+  const total = numberOfRecords(all.text), nLit = numberOfRecords(lit.text), ratio = total ? nLit / total : 0;
+  const literary = nLit >= 3 && ratio >= 0.5;
+  if (!literary) return { name: q, literary, ratio, total, items: [], diag: 'ok' };
+  const xmls: string[] = [];
+  let diag = 'ok';
+  for (const yr of [y, y - 1]) {
+    await pause(400);
+    const r = await dnbAll('vlg="' + q + '" and sgt=B and mat=books and jhr=' + yr, 4);
+    xmls.push(...r.xmls); if (r.diag !== 'ok') diag = r.diag;
+    if (publisherNews(xmls, nowYm()).length >= 10) break;
+  }
+  return { name: q, literary, ratio, total, items: publisherNews(xmls, nowYm()).slice(0, 10), diag };
+}
+
+async function catalog(body: any) {
+  const action = body.action, name = String(body.name || '').trim().slice(0, 120);
+  if (!name) return json({ error: 'Name fehlt' }, 400);
+  const key = action + ':' + titleKey(name);
+  if (!body.fresh) { const c = await cacheGet(key, action === 'author' ? 24 * 14 : 24 * 3); if (c) return json({ ...c, cached: true }); }
+  const data: any = action === 'author' ? await authorCatalog(name) : await publisherCatalog(name);
+  if (data.diag === 'ok') await cachePut(key, data);
+  console.log(JSON.stringify({ action, name, n: (data.works || data.items || []).length, diag: data.diag }));
+  return json(data);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   let body: any = {};
   try { body = await req.json(); } catch { /* leer */ }
+  if (body.action === 'author' || body.action === 'publisher') return catalog(body);
   const isbn = normalizeIsbn(body.isbn);
   if (!isbn13Valid(isbn)) return json({ error: 'Ungültige ISBN' }, 400);
 
-  const [dnb, google, ol, lobid, ols] = await Promise.all([
-    viaDnb(isbn), viaGoogle(isbn), viaOpenLibrary(isbn), viaLobid(isbn), viaOpenLibrarySearch(isbn)
+  const [dnb, google, ol, ols] = await Promise.all([
+    viaDnb(isbn), viaGoogle(isbn), viaOpenLibrary(isbn), viaOpenLibrarySearch(isbn)
   ]);
-  const merged: any = mergeInfos([dnb.info, lobid.info, google.info, ol.info, ols.info]);
+  const merged: any = mergeInfos([dnb.info, google.info, ol.info, ols.info]);
   // Klappentext: DNB-Inhaltstext (Verlagstext) bevorzugt, sonst Google
   let descDiag = merged.description ? 'ok' : 'keiner';
   const descUrl = dnb.info && (dnb.info as any).descUrl;
@@ -332,7 +544,7 @@ Deno.serve(async (req: Request) => {
   if (body.cover === false) coverTried.push('übersprungen');
   delete merged.coverUrl;
 
-  const diag = { cover: coverPath ? 'ok' : coverTried.join(', ') || 'keine Quelle', text: descDiag, dnb: dnb.diag, lobid: lobid.diag, google: google.diag, openlibrary: ol.diag, 'openlibrary-suche': ols.diag };
+  const diag = { cover: coverPath ? 'ok' : coverTried.join(', ') || 'keine Quelle', text: descDiag, dnb: dnb.diag, google: google.diag, openlibrary: ol.diag, 'openlibrary-suche': ols.diag };
   console.log(JSON.stringify({ isbn, found: !!merged.title, diag }));
   return json({
     isbn,
