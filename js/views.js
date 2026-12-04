@@ -338,7 +338,7 @@ export function authorSection(S, e) {
   const me = tkey(e.book.title);
   const list = (c.works || []).map((w, i) => ({ w, i })).filter(({ w }) => tkey(w.title) !== me);
   if (!list.length) return head + '<p class="note">Keine weiteren Titel im Katalog gefunden.</p>';
-  return head + `<div class="rail">${list.map(({ w, i }) => `<div class="ccard">${catCover(w)}<b>${esc(w.title)}</b><span>${w.year || ''}${w.lang === 'eng' ? ' · englisch' : ''}</span>${ownChip(S, { ...w, authors: name }, 'author', k, i)}</div>`).join('')}</div>`;
+  return head + `<div class="rail">${list.map(({ w, i }) => `<div class="ccard"><button class="cview" data-act="catview" data-src="author" data-k="${esc(k)}" data-i="${i}" aria-label="Vorschau: ${esc(w.title)}">${catCover(w)}<b>${esc(w.title)}</b><span>${w.year || ''}${w.lang === 'eng' ? ' · englisch' : ''}</span></button>${ownChip(S, { ...w, authors: name }, 'author', k, i)}</div>`).join('')}</div>`;
 }
 export function publisherSection(S, e) {
   const name = pubOf(e.book); if (!name) return '';
@@ -357,7 +357,30 @@ export function publisherSection(S, e) {
     (items.length > 4 ? `<button class="linkbtn" data-act="pubmore">${S.pubMore ? 'Weniger anzeigen' : 'Alle ' + items.length + ' anzeigen'}</button>` : '');
 }
 function catRow(S, it, src, k, i, badge) {
-  return `<div class="crow">${catCover(it)}<div class="body">${badge || ''}<b>${esc(it.title)}</b><span>${esc([it.authors || it.author, it.publisher, it.year].filter(Boolean).join(' · '))}</span></div>${ownChip(S, it, src, k, i)}</div>`;
+  return `<div class="crow"><button class="cview" data-act="catview" data-src="${src}" data-k="${esc(k)}" data-i="${i}" aria-label="Vorschau: ${esc(it.title)}">${catCover(it)}<span class="body">${badge || ''}<b>${esc(it.title)}</b><span>${esc([it.authors || it.author, it.publisher, it.year].filter(Boolean).join(' · '))}</span></span></button>${ownChip(S, it, src, k, i)}</div>`;
+}
+
+/* ---------- Vorschau eines Katalogtitels (noch nicht in der Bibliothek) ---------- */
+export function previewSheet(S, pv) {
+  const it = pv.item, info = pv.info || {}, ro = S.viewUser !== S.me.id;
+  const title = info.title || it.title, authors = info.authors || it.authors || '';
+  const pz = prizeOf({ title, authors, isbn13: it.isbn });
+  const desc = info.description;
+  const meta = [info.publisher || it.publisher, info.year || it.year].filter(Boolean).join(' · ');
+  const back = pv.back ? `<button class="backbtn" data-act="catback">‹ Zurück</button>` : '<span style="width:44px"></span>';
+  return `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Vorschau" data-stop>
+    <div class="sheet-head">${back}<span class="grab"></span><button class="icon-btn" style="border:0" data-act="closeSheet" aria-label="Schließen">${ICON.close}</button></div>
+    <div class="row hero"><div class="cover-wrap">${catCover({ ...it, title })}${pz ? `<span class="stamp${pz.stage === 'preis' ? '' : ' alt'}" aria-hidden="true">DBP<br>${pz.year}</span>` : ''}</div><div style="min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px">
+      <span class="pill" style="align-self:flex-start;background:var(--muted)">Vorschau</span>
+      <h2>${esc(title)}</h2>${info.subtitle && info.subtitle.length < 80 ? `<p class="sub clamp2" style="margin:0">${esc(info.subtitle)}</p>` : ''}
+      <p class="sub" style="margin:0;font-weight:600;color:var(--ink)">${esc(authors)}</p>${meta ? `<p class="sub" style="margin:0">${esc(meta)}</p>` : ''}</div></div>
+    ${prizeBox({ title, authors, isbn13: it.isbn })}
+    <div class="facts"><div class="fact"><b>${info.pages || it.pages || '–'}</b><span>Seiten</span></div><div class="fact"><b>${esc(String(info.year || it.year || '–'))}</b><span>Erschienen</span></div><div class="fact"><b>${it.lang === 'eng' ? 'EN' : 'DE'}</b><span>Sprache</span></div></div>
+    ${ro ? '' : `<div class="btns"><button class="btn grow" data-act="pvadd">${ICON.star} Auf die Wunschliste</button></div>`}
+    <h3 class="sec">Klappentext</h3>
+    ${pv.loading ? '<p class="note catload">Klappentext wird geladen …</p>' : desc ? `<div class="blurb" id="blurb">${esc(desc).replace(/\n+/g, '<br><br>')}</div>${desc.length > 320 ? '<button class="linkbtn" data-act="blurb">Mehr anzeigen</button>' : ''}` : '<p class="note">Kein Klappentext gefunden.</p>'}
+    <dl class="meta"><dt>ISBN</dt><dd>${esc(it.isbn)}</dd></dl>
+  </div></div>`;
 }
 
 /* ---------- Tipps: Buchpreis und Lieblingsverlage ---------- */

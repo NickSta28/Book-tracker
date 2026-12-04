@@ -91,7 +91,7 @@ function openSheet(html) {
   }
   document.body.style.overflow = 'hidden';
 }
-function closeSheet() { stopScanner(); $('#layer').innerHTML = ''; openSheetEl = null; S.add.busy = false; S.openId = null; document.body.style.overflow = ''; }
+function closeSheet() { S.preview = null; stopScanner(); $('#layer').innerHTML = ''; openSheetEl = null; S.add.busy = false; S.openId = null; document.body.style.overflow = ''; }
 function openAbandon(e) {
   const tracked = S.logs.some((l) => l.user_book_id === e.id && l.page_to > 0);
   openSheet(V.abandonSheet(S, e, lastPage(S.logs, e.id), tracked));
@@ -152,6 +152,19 @@ function loadBookCatalog(e) {
 }
 function loadFavCatalogs() {
   for (const n of S.favPubs) if (!S.cat.pub[V.tkey(n)]) fetchCat('pub', n);
+}
+// Vorschau: Klappentext & Daten per ISBN nachladen (ohne das Cover zu speichern)
+const pvCache = new Map();
+function openPreview(it) {
+  const back = S.openId || (S.preview && S.preview.back) || null;
+  S.preview = { item: it, back, info: pvCache.get(it.isbn), loading: !pvCache.has(it.isbn) };
+  S.openId = null;
+  openSheet(V.previewSheet(S, S.preview));
+  if (!S.preview.loading) return;
+  api.lookupIsbn(it.isbn, { cover: false }).then((r) => r, () => ({})).then((r) => {
+    pvCache.set(it.isbn, r || {});
+    if (S.preview && S.preview.item.isbn === it.isbn) { S.preview = { ...S.preview, info: r || {}, loading: false }; openSheet(V.previewSheet(S, S.preview)); }
+  });
 }
 function catItem(src, k, i) {
   if (src === 'author') { const c = S.cat.author[k]; const w = c && c.works && c.works[i]; return w ? { ...w, authors: c.name } : null; }
@@ -488,6 +501,23 @@ document.addEventListener('click', (ev) => {
         el.disabled = true; el.textContent = '…';
         await addFromCatalog(catItem(el.dataset.src, el.dataset.k, Number(el.dataset.i)));
         if (S.openId) refreshCatalogViews(); else render();
+        break;
+      }
+      case 'catview': {
+        const it = catItem(el.dataset.src, el.dataset.k, Number(el.dataset.i)); if (!it) break;
+        const own = V.ownedEntry(S, it);
+        if (own) { openBook(own.id); break; }
+        openPreview(it);
+        break;
+      }
+      case 'catback': { const b = S.preview && S.preview.back; S.preview = null; if (b) openBook(b); else closeSheet(); break; }
+      case 'pvadd': {
+        const pv = S.preview; if (!pv || ro()) break;
+        const info = pv.info || {};
+        const it = { ...pv.item, title: info.title || pv.item.title, authors: info.authors || pv.item.authors, publisher: info.publisher || pv.item.publisher, year: info.year || pv.item.year, pages: info.pages || pv.item.pages };
+        const r = await addBook({ isbn13: it.isbn, title: it.title, subtitle: info.subtitle || null, authors: it.authors || null, publisher: it.publisher || null, pub_year: it.year || null, pages: it.pages || null, description: info.description || null, language: info.language || null }, 'wishlist', 'hardcover');
+        toast(r.dup ? 'Schon in deiner Bibliothek.' : '„' + it.title + '“ steht auf der Wunschliste.');
+        S.preview = null; openBook(r.entry.id);
         break;
       }
       case 'catretry': { const e = entries().find((x) => x.id === S.openId); if (e) { if (el.dataset.src === 'author') fetchCat('author', V.authorOf(e.book), true); else fetchCat('pub', V.pubOf(e.book), true); refreshCatalogViews(); } break; }
