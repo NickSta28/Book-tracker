@@ -50,7 +50,9 @@ export function coverHtml(b, small, stamp) {
 const dnbCover = (isbn) => 'https://portal.dnb.de/opac/mvb/cover?isbn=' + encodeURIComponent(isbn);
 export function catCover(it) {
   const bg = FALLBACK[hashStr(it.title || '') % FALLBACK.length];
-  return `<div class="cover" style="background:${bg};color:${textOn(bg)}"><img src="${dnbCover(it.isbn)}" alt="" loading="lazy" onerror="this.remove()"><span class="ct">${esc(it.title)}</span></div>`;
+  // Erst Nationalbibliothek (deutsche Ausgaben), dann Open Library (v. a. englische Ausgaben), sonst Farbfläche
+  const ol = 'https://covers.openlibrary.org/b/isbn/' + encodeURIComponent(it.isbn) + '-M.jpg?default=false';
+  return `<div class="cover" style="background:${bg};color:${textOn(bg)}">${it.isbn ? `<img src="${dnbCover(it.isbn)}" alt="" loading="lazy" onerror="if(this.dataset.f)this.remove();else{this.dataset.f=1;this.src='${ol}'}">` : ''}<span class="ct">${esc(it.title)}</span></div>`;
 }
 export const tkey = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
 const surname = (a) => tkey(String(a || '').split(',')[0].trim().split(/\s+/).pop());

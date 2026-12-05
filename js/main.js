@@ -162,7 +162,7 @@ function openPreview(it) {
   openSheet(V.previewSheet(S, S.preview));
   if (!S.preview.loading) return;
   api.lookupIsbn(it.isbn, { cover: false }).then((r) => r, () => ({})).then((r) => {
-    pvCache.set(it.isbn, r || {});
+    if (r && r.found) pvCache.set(it.isbn, r); // Fehlschläge nicht merken, beim nächsten Öffnen neu versuchen
     if (S.preview && S.preview.item.isbn === it.isbn) { S.preview = { ...S.preview, info: r || {}, loading: false }; openSheet(V.previewSheet(S, S.preview)); }
   });
 }

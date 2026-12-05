@@ -108,7 +108,7 @@ async function viaLobid(isbn: string) {
 
 // Open Library Suche (zweiter Weg neben der Books-API)
 async function viaOpenLibrarySearch(isbn: string) {
-  const r = await getText('https://openlibrary.org/search.json?q=isbn:' + isbn + '&fields=title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,cover_i&limit=1');
+  const r = await getText('https://openlibrary.org/search.json?q=isbn:' + isbn + '&fields=key,title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,cover_i&limit=1');
   if (!r.ok) return { info: null, diag: r.status ? 'HTTP ' + r.status : 'nicht erreichbar' };
   let j: any = {};
   try { j = JSON.parse(r.text); } catch { /* leer */ }
@@ -119,10 +119,29 @@ async function viaOpenLibrarySearch(isbn: string) {
       title: d.title, subtitle: d.subtitle, authors: (d.author_name || []).join(', ') || undefined,
       publisher: d.publisher && d.publisher[0], year: d.first_publish_year,
       pages: d.number_of_pages_median, coverUrl: d.cover_i ? 'https://covers.openlibrary.org/b/id/' + d.cover_i + '-L.jpg' : undefined,
-      source: 'openlibrary-search'
+      workKey: d.key, source: 'openlibrary-search'
     },
     diag: 'Treffer'
   };
+}
+
+// Klappentext aus Open Library (Werkbeschreibung), v. a. für englische Ausgaben ohne DNB-Datensatz
+async function olDescription(isbn: string, workKey?: string): Promise<string | null> {
+  let key = workKey;
+  if (!key) {
+    const e = await getText('https://openlibrary.org/isbn/' + isbn + '.json', 5000, 0);
+    try { key = e.ok ? JSON.parse(e.text).works?.[0]?.key : undefined; } catch { /* leer */ }
+  }
+  if (!key || !/^\/works\/OL\d+W$/.test(key)) return null;
+  const w = await getText('https://openlibrary.org' + key + '.json', 5000, 0);
+  if (!w.ok) return null;
+  let d: any;
+  try { d = JSON.parse(w.text).description; } catch { return null; }
+  let t = String((d && d.value) || d || '');
+  t = t.split(/\r?\n-{3,}/)[0]                       // Quellen-/Link-Anhänge abschneiden
+    .replace(/\[([^\]]+)\]\[\d+\]/g, '$1').replace(/\(\[source\]\[\d+\]\)/gi, '')
+    .replace(/[*_]{1,2}([^*_]+)[*_]{1,2}/g, '$1').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  return t.length > 60 ? t : null;
 }
 
 // Cover einmal laden und im eigenen Speicher ablegen (schont die Quellen, funktioniert dauerhaft).
@@ -288,6 +307,8 @@ Deno.serve(async (req: Request) => {
   if (body.action === 'author' || body.action === 'publisher') return catalog(body);
   const isbn = normalizeIsbn(body.isbn);
   if (!isbn13Valid(isbn)) return json({ error: 'Ungültige ISBN' }, 400);
+  // Vorschau (ohne Cover-Speicherung): Ergebnis 30 Tage zwischenspeichern, schont DNB/Google
+  if (body.cover === false && !body.fresh) { const c = await cacheGet('isbn:' + isbn, 24 * 30); if (c) return json({ ...c, cached: true }); }
 
   const [dnb, google, ol, ols] = await Promise.all([
     viaDnb(isbn), viaGoogle(isbn), viaOpenLibrary(isbn), viaOpenLibrarySearch(isbn)
@@ -310,6 +331,11 @@ Deno.serve(async (req: Request) => {
       else descDiag = (merged.description ? 'google, ' : '') + 'dnb ' + r.status;
     } catch { descDiag = (merged.description ? 'google, ' : '') + 'dnb Zeitüberschreitung'; }
   } else if (merged.description) descDiag = (google.info && (google.info as any).description === merged.description) ? 'google' : 'dnb';
+  if (!merged.description && !dnb.info) {
+    const od = await olDescription(isbn, ols.info && (ols.info as any).workKey).catch(() => null);
+    if (od) { merged.description = od; descDiag = (descDiag === 'keiner' ? '' : descDiag + ', ') + 'openlibrary'; }
+  }
+  delete merged.workKey;
   if (merged.description && merged.description.length > 4000) merged.description = merged.description.slice(0, 4000).replace(/\s+\S*$/, '') + ' …';
   delete merged.descUrl;
   const covers: string[] = ['https://portal.dnb.de/opac/mvb/cover?isbn=' + isbn];
@@ -325,11 +351,7 @@ Deno.serve(async (req: Request) => {
 
   const diag = { cover: coverPath ? 'ok' : coverTried.join(', ') || 'keine Quelle', text: descDiag, dnb: dnb.diag, google: google.diag, openlibrary: ol.diag, 'openlibrary-suche': ols.diag };
   console.log(JSON.stringify({ isbn, found: !!merged.title, diag }));
-  return json({
-    isbn,
-    found: !!merged.title,
-    ...merged,
-    coverPath,
-    diag
-  });
+  const out = { isbn, found: !!merged.title, ...merged, coverPath, diag };
+  if (body.cover === false && out.found && merged.description) await cachePut('isbn:' + isbn, out);
+  return json(out);
 });
