@@ -17,7 +17,7 @@ const S = {
   add: { tab: 'scan', defStatus: 'shelf', defFormat: 'softcover', busy: false, last: null },
   loginError: '', loginBusy: false, openId: null, enriching: false,
   deco: { rows: [], edit: false, sel: null, pos: {}, layout: [], width: 0, addMode: 'place' },
-  cat: { author: {}, pub: {} }, favPubs: [], favFilter: '', pubMore: false, prizeYear: 0, prizeAll: false, phasesOpen: false
+  cat: { author: {}, pub: {} }, favPubs: [], favFilter: '', pubMore: false, prizeKind: 'dbp', prizeYear: 0, prizeAll: false, phasesOpen: false
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(PREFS) || '{}').ui || {}); } catch { /* egal */ }
 const savePrefs = () => { try { localStorage.setItem(PREFS, JSON.stringify({ ui: { layout: S.layout, filter: { ...S.filter, q: '' }, tab: S.tab, stats: { ...S.stats, anchor: today() } } })); } catch { /* egal */ } };
@@ -169,7 +169,7 @@ function openPreview(it) {
 function catItem(src, k, i) {
   if (src === 'author') { const c = S.cat.author[k]; const w = c && c.works && c.works[i]; return w ? { ...w, authors: c.name } : null; }
   if (src === 'pub') { const c = S.cat.pub[k]; return c && c.items ? c.items[i] : null; }
-  if (src === 'prize') { const p = PRIZES[i]; return p ? { isbn: p.isbn, title: p.title, authors: p.author, publisher: p.publisher, year: Number(p.month.slice(0, 4)), pages: p.pages } : null; }
+  if (src === 'prize') { const p = PRIZES[i]; return p ? { isbn: p.isbn, title: p.title, authors: p.author, publisher: p.publisher, year: p.ed, pages: p.pages, lang: p.en ? 'eng' : 'ger', orig: p.orig } : null; }
   return null;
 }
 async function addFromCatalog(it) {
@@ -524,6 +524,7 @@ document.addEventListener('click', (ev) => {
       case 'favpub': { if (ro()) break; await toggleFav(el.dataset.name); refreshCatalogViews(); break; }
       case 'pubmore': S.pubMore = !S.pubMore; refreshCatalogViews(); break;
       case 'prizeyear': S.prizeYear = Number(v); render(); break;
+      case 'prizekind': S.prizeKind = v; S.prizeYear = 0; S.prizeAll = false; render(); break;
       case 'prizeall': S.prizeAll = !S.prizeAll; render(); break;
       case 'favfilter': S.favFilter = v || ''; render(); break;
       case 'phasesfold': S.phasesOpen = !el.parentElement.open; break;

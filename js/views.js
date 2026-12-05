@@ -3,7 +3,7 @@ import { esc, hashStr, textOn, luminance, MONTHS, MONTHS_SHORT, deDate, deShort,
 import { coverUrl } from './api.js';
 import { analyze } from './reco.js';
 import { APP_VERSION, APP_DATE } from './version.js';
-import { PRIZES, PRIZE_YEARS, PRIZE_NAME, STAGE, prizeOf, prizeLabel } from './prizes.js';
+import { PRIZES, PRIZE_META, PRIZE_KINDS, STAGE, prizeOf, prizesOf, prizeLabel, prizeYears, stampHtml } from './prizes.js';
 import { DECOR, layoutShelf, decorSrc, decorH, decorInfo, onBook } from './decor.js';
 import { dailyMap, bookPace, periodRange, summarize, categoryColors, catOf, FORMAT_COLORS, FORMAT_LABELS, OTHER_COLOR, lastPage } from './stats.js';
 
@@ -43,7 +43,7 @@ export function coverHtml(b, small, stamp) {
   const bg = colorOf(b), fg = textOn(bg);
   const img = b.cover_path ? `<img src="${esc(coverUrl(b.cover_path))}" alt="" loading="lazy" onerror="this.remove()">` : '';
   const p = stamp ? prizeOf(b) : null;
-  const st = p ? `<span class="stamp${p.stage === 'preis' ? '' : ' alt'}" aria-hidden="true">DBP<br>${p.year}</span>` : '';
+  const st = stampHtml(p);
   return `<div class="cover-wrap"><div class="cover" style="background:${bg};color:${fg}">${img}<span class="ct">${esc(b.title)}</span>${small ? '' : `<span class="ca">${esc(b.authors || '')}</span>`}</div>${st}</div>`;
 }
 // Katalogtitel (nicht in der Bibliothek): Cover direkt von der Nationalbibliothek, darunter Farbfläche mit Titel
@@ -56,10 +56,11 @@ export const tkey = (s) => String(s || '').toLowerCase().normalize('NFKD').repla
 const surname = (a) => tkey(String(a || '').split(',')[0].trim().split(/\s+/).pop());
 // Ist ein Katalogtitel schon in der (angezeigten) Bibliothek? Über ISBN oder Titel + Nachname
 export function ownedEntry(S, it) {
-  const t = tkey(it.title), sn = surname(it.authors || it.author || '');
+  const t = tkey(it.title), o = tkey(it.orig), sn = surname(it.authors || it.author || '');
   for (const u of S.ub) {
     const b = S.books.get(u.book_id); if (!b) continue;
-    if (b.isbn13 === it.isbn || (t && tkey(b.title) === t && (!sn || !b.authors || surname(b.authors) === sn))) return u;
+    const bt = tkey(b.title);
+    if (b.isbn13 === it.isbn || (bt && (bt === t || bt === o) && (!sn || !b.authors || surname(b.authors) === sn))) return u;
   }
   return null;
 }
@@ -106,7 +107,7 @@ export function shelfShell(S, counts) {
     <div class="toggles">${tg('paper', 'Papier')}${tg('ebook', 'E-Book')}${tg('audio', 'Hörbuch')}</div>
   </div>
   <label class="search">${ICON.search}<span class="sr">Suche</span><input id="q" type="search" placeholder="Titel, Autor:in, ISBN" value="${esc(S.filter.q)}" autocomplete="off"></label>
-  <div class="chips" role="group" aria-label="Status">${chip('all', 'Alle')}${counts.prize ? `<button class="chip prize" data-act="status" data-v="prize" aria-pressed="${S.filter.status === 'prize'}">${ICON.medal}Buchpreis · ${counts.prize}</button>` : ''}${chip('reading', 'Lese ich')}${chip('finished', 'Gelesen')}${chip('shelf', 'Regal')}${chip('wishlist', 'Wunschliste')}${chip('abandoned', 'Abgebrochen')}</div>
+  <div class="chips" role="group" aria-label="Status">${chip('all', 'Alle')}${counts.prize ? `<button class="chip prize" data-act="status" data-v="prize" aria-pressed="${S.filter.status === 'prize'}">${ICON.medal}Preise · ${counts.prize}</button>` : ''}${chip('reading', 'Lese ich')}${chip('finished', 'Gelesen')}${chip('shelf', 'Regal')}${chip('wishlist', 'Wunschliste')}${chip('abandoned', 'Abgebrochen')}</div>
   <div id="list"></div>`;
 }
 
@@ -136,7 +137,7 @@ export function shelfList(S, entries, width) {
       return `<${tag} class="deco${on ? ' sel' : ''}" ${attrs} style="width:${c.w}px;height:${decorH()}px"><img src="${decorSrc(c.d.item)}" alt="" draggable="false"></${tag}>`;
     }
     const { e, w, h } = c, bg = colorOf(e.book), fg = textOn(bg), light = luminance(bg) > 0.7, pz = prizeOf(e.book);
-    return `<button class="spine${light ? ' light' : ''}" data-act="open" data-id="${e.id}" aria-label="${esc(e.book.title)}, ${esc(e.book.authors || '')}" style="width:${w}px;height:${h}px;background:${bg};color:${fg}">${e.status === 'reading' ? '<span class="mark"></span>' : ''}<span class="t" style="max-height:${h - (pz ? 78 : 44)}px;font-family:${hashStr(e.book.title) % 2 ? 'var(--serif)' : 'var(--sans)'}">${esc(e.book.title)}</span>${fmtMark(e.format)}${pz ? `<span class="band${pz.stage === 'preis' ? '' : ' alt'}" title="${esc(PRIZE_NAME + ': ' + prizeLabel(pz))}">${ICON.medal}</span>` : ''}</button>`;
+    return `<button class="spine${light ? ' light' : ''}" data-act="open" data-id="${e.id}" aria-label="${esc(e.book.title)}, ${esc(e.book.authors || '')}" style="width:${w}px;height:${h}px;background:${bg};color:${fg}">${e.status === 'reading' ? '<span class="mark"></span>' : ''}<span class="t" style="max-height:${h - (pz ? 78 : 44)}px;font-family:${hashStr(e.book.title) % 2 ? 'var(--serif)' : 'var(--sans)'}">${esc(e.book.title)}</span>${fmtMark(e.format)}${pz ? `<span class="band${pz.stage === 'preis' ? '' : ' alt'}" title="${esc(prizeLabel(pz))}">${ICON.medal}</span>` : ''}</button>`;
   };
   const ctl = (r) => {
     if (!edit) return '';
@@ -319,9 +320,13 @@ export function bookSheet(S, e) {
 }
 
 function prizeBox(b) {
-  const p = prizeOf(b); if (!p) return '';
-  const st = p.stage === 'preis' ? 'Preisträger:in' : STAGE[p.stage];
-  return `<div class="prizebox">${ICON.medal}<div><b>${esc(PRIZE_NAME)} ${p.year}</b><span>${st}${p.stage !== 'long' ? ' · zuvor Longlist' : ''}</span></div></div>`;
+  const ps = prizesOf(b); if (!ps.length) return '';
+  const t = tkey(b.title);
+  return ps.map((p) => {
+    const st = p.stage === 'preis' ? 'Preisträger:in' : STAGE[p.stage];
+    const as = p.orig && !t.startsWith(tkey(p.orig)) ? ` · nominiert als „${esc(p.orig)}“` : '';
+    return `<div class="prizebox">${ICON.medal}<div><b>${esc(PRIZE_META[p.prize].name)} ${p.year}</b><span>${st}${p.stage !== 'long' ? ' · zuvor Longlist' : ''}${as}</span></div></div>`;
+  }).join('');
 }
 
 /* ---------- Mehr von … / Neu bei … ---------- */
@@ -370,12 +375,12 @@ export function previewSheet(S, pv) {
   const back = pv.back ? `<button class="backbtn" data-act="catback">‹ Zurück</button>` : '<span style="width:44px"></span>';
   return `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Vorschau" data-stop>
     <div class="sheet-head">${back}<span class="grab"></span><button class="icon-btn" style="border:0" data-act="closeSheet" aria-label="Schließen">${ICON.close}</button></div>
-    <div class="row hero"><div class="cover-wrap">${catCover({ ...it, title })}${pz ? `<span class="stamp${pz.stage === 'preis' ? '' : ' alt'}" aria-hidden="true">DBP<br>${pz.year}</span>` : ''}</div><div style="min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px">
+    <div class="row hero"><div class="cover-wrap">${catCover({ ...it, title })}${stampHtml(pz)}</div><div style="min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px">
       <span class="pill" style="align-self:flex-start;background:var(--muted)">Vorschau</span>
       <h2>${esc(title)}</h2>${info.subtitle && info.subtitle.length < 80 ? `<p class="sub clamp2" style="margin:0">${esc(info.subtitle)}</p>` : ''}
       <p class="sub" style="margin:0;font-weight:600;color:var(--ink)">${esc(authors)}</p>${meta ? `<p class="sub" style="margin:0">${esc(meta)}</p>` : ''}</div></div>
     ${prizeBox({ title, authors, isbn13: it.isbn })}
-    <div class="facts"><div class="fact"><b>${info.pages || it.pages || '–'}</b><span>Seiten</span></div><div class="fact"><b>${esc(String(info.year || it.year || '–'))}</b><span>Erschienen</span></div><div class="fact"><b>${it.lang === 'eng' ? 'EN' : 'DE'}</b><span>Sprache</span></div></div>
+    <div class="facts"><div class="fact"><b>${info.pages || it.pages || '–'}</b><span>Seiten</span></div><div class="fact"><b>${esc(String(info.year || it.year || '–'))}</b><span>Erschienen</span></div><div class="fact"><b>${it.lang === 'eng' || it.en ? 'EN' : 'DE'}</b><span>Sprache</span></div></div>
     ${ro ? '' : `<div class="btns"><button class="btn grow" data-act="pvadd">${ICON.star} Auf die Wunschliste</button></div>`}
     <h3 class="sec">Klappentext</h3>
     ${pv.loading ? '<p class="note catload">Klappentext wird geladen …</p>' : desc ? `<div class="blurb" id="blurb">${esc(desc).replace(/\n+/g, '<br><br>')}</div>${desc.length > 320 ? '<button class="linkbtn" data-act="blurb">Mehr anzeigen</button>' : ''}` : '<p class="note">Kein Klappentext gefunden.</p>'}
@@ -385,20 +390,24 @@ export function previewSheet(S, pv) {
 
 /* ---------- Tipps: Buchpreis und Lieblingsverlage ---------- */
 function prizeSection(S) {
-  const years = PRIZE_YEARS, y = years.includes(S.prizeYear) ? S.prizeYear : years[0];
-  const list = PRIZES.map((p, i) => ({ p, i })).filter(({ p }) => p.year === y);
+  const kind = PRIZE_KINDS.includes(S.prizeKind) ? S.prizeKind : 'dbp', meta = PRIZE_META[kind];
+  const years = prizeYears(kind), y = years.includes(S.prizeYear) ? S.prizeYear : years[0];
+  const list = PRIZES.map((p, i) => ({ p, i })).filter(({ p }) => p.prize === kind && p.year === y);
   const order = { preis: 0, short: 1, long: 2 };
   list.sort((a, b) => order[a.p.stage] - order[b.p.stage] || a.p.author.localeCompare(b.p.author, 'de'));
   const mine = list.filter(({ p }) => ownedEntry(S, { ...p, authors: p.author })).length;
   const shown = S.prizeAll ? list : list.filter(({ p }) => p.stage !== 'long');
   const badge = (p) => `<span class="stage ${p.stage}">${p.stage === 'preis' ? 'Preis' : STAGE[p.stage]}</span>`;
-  return `<div class="sechead"><div class="row" style="gap:10px;align-items:center"><span class="medal">${ICON.medal}</span><h3 class="sec" style="margin:0">${esc(PRIZE_NAME)}</h3></div></div>
+  const sub = (p) => p.prize === 'dbp' ? p.publisher : [p.publisher, p.en ? 'nur englisch' : (tkey(p.orig) !== tkey(p.title) ? '„' + p.orig + '“' : '')].filter(Boolean).join(' · ');
+  return `<div class="sechead"><div class="row" style="gap:10px;align-items:center"><span class="medal">${ICON.medal}</span><h3 class="sec" style="margin:0">Literaturpreise</h3></div></div>
+    <div class="seg kinds" role="group" aria-label="Preis">${PRIZE_KINDS.map((k) => `<button data-act="prizekind" data-v="${k}" aria-pressed="${k === kind}">${PRIZE_META[k].tab}</button>`).join('')}</div>
     <div class="row" style="justify-content:space-between;align-items:center;gap:10px;margin-top:10px">
       <div class="seg" role="group" aria-label="Jahr">${years.map((yy) => `<button data-act="prizeyear" data-v="${yy}" aria-pressed="${yy === y}">${yy}</button>`).join('')}</div>
       <span class="sub" style="margin:0">${mine} von ${list.length} bei dir</span></div>
     <div class="pbar"><div style="width:${Math.round(mine / list.length * 100)}%"></div></div>
-    ${shown.map(({ p, i }) => catRow(S, { ...p, authors: p.author, year: null }, 'prize', String(y), i, badge(p))).join('')}
-    <button class="linkbtn" data-act="prizeall">${S.prizeAll ? 'Nur Preis und Shortlist' : 'Ganze Longlist (' + list.length + ') anzeigen'}</button>`;
+    ${shown.map(({ p, i }) => catRow(S, { ...p, authors: p.author, publisher: sub(p), year: null }, 'prize', String(y), i, badge(p))).join('')}
+    <button class="linkbtn" data-act="prizeall">${S.prizeAll ? 'Nur Preis und Shortlist' : 'Ganze Longlist (' + list.length + ') anzeigen'}</button>
+    ${kind === 'dbp' ? '' : `<p class="note">Titel in Deutsch, wenn eine Übersetzung erschienen ist; „Merken“ nimmt dann die deutsche Ausgabe.</p>`}`;
 }
 function favSection(S) {
   if (!S.favPubs.length) return `<h3 class="sec">Neu bei deinen Lieblingsverlagen</h3><p class="note">Markiere Verlage im Buchdetail mit dem Stern, dann erscheinen hier ihre Neuerscheinungen.</p>`;
@@ -539,7 +548,7 @@ export function recoView(S, entries) {
       ${p.reasons.slice(0, 2).map((x) => `<span class="why">${esc(x.text)}</span>`).join('')}</span></button>`).join('');
   const thin = i.rated < 10 || i.themed < 10;
   const nAct = r.phases.filter((p) => p.active).length;
-  return `${header(S, 'Lesetipps', 'Lesephasen, Buchpreis, Lieblingsverlage')}
+  return `${header(S, 'Lesetipps', 'Lesephasen, Literaturpreise, Lieblingsverlage')}
   <details class="fold" ${S.phasesOpen ? 'open' : ''}><summary data-act="phasesfold">Deine Lesephasen<span>${nAct ? nAct + ' aktuell' : r.phases.length + ' erkannt'} ›</span></summary>
   ${thin ? `<div class="note box"><b>Datenlage noch dünn.</b> ${i.rated} von ${i.done} gelesenen Büchern haben Sterne, ${i.themed} von ${i.total} Büchern ein Thema (Kategorie, Lesereihe). Je mehr davon gepflegt ist, desto treffender werden die Tipps.</div>` : ''}
   ${phases || '<p class="note">Noch keine Phase erkennbar. Eine Phase entsteht, wenn du mindestens zwei Bücher zum selben Thema (Kategorie oder Lesereihe) innerhalb von vier Monaten liest.</p>'}
