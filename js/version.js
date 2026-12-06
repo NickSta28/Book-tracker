@@ -1,3 +1,3 @@
 // App-Version (bei jeder Veröffentlichung erhöhen, zusammen mit CACHE in sw.js)
-export const APP_VERSION = '1.19';
+export const APP_VERSION = '1.20';
 export const APP_DATE = '06.12.2026';

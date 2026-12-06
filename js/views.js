@@ -232,18 +232,19 @@ export function statsView(S, entries) {
     <div class="seg" role="group" aria-label="Farbe nach"><button data-act="colorby" data-v="category" aria-pressed="${colorBy === 'category'}">Kategorie</button><button data-act="colorby" data-v="format" aria-pressed="${colorBy === 'format'}">Format</button></div>
   </div>
   <div class="pernav"><button class="icon-btn" data-act="prev" aria-label="Zurück">‹</button><span>${esc(label)}</span><button class="icon-btn" data-act="next" aria-label="Weiter">›</button></div>
-  <div class="kpis">
+  <div class="stbody"><div class="sttop"><div class="kpis">
     <div class="kpi"><b>${sum.finished.length}</b><span>Bücher beendet</span></div>
     <div class="kpi"><b>${num(sum.pages)}</b><span>Seiten gelesen</span></div>
     <div class="kpi"><b>${num(sum.perReadDay)}</b><span>Seiten pro Lesetag (${sum.readDays} Tage)</span></div>
   </div>
   ${sum.spend || sum.avgRating ? `<div class="kpis"><div class="kpi"><b>${sum.spend ? num(sum.spend, 2) + ' €' : '–'}</b><span>Ausgaben für Bücher</span></div><div class="kpi"><b>${sum.avgRating ? num(sum.avgRating, 1) : '–'}</b><span>Ø Bewertung</span></div><div class="kpi"><b>${S.ub.filter((u) => u.status === 'shelf').length}</b><span>ungelesen im Regal</span></div></div>` : ''}
+  </div><div class="stmain">
   ${chart}
   ${total ? `<div class="legend">${names.map((k) => `<span><i style="background:${colOf(k)}"></i>${esc(nameOf(k))} ${Math.round(share[k] / total * 100)} %</span>`).join('')}</div><div class="stack">${names.map((k) => `<div style="width:${share[k] / total * 100}%;background:${colOf(k)}"></div>`).join('')}</div>` : '<p class="note">In diesem Zeitraum wurden keine Seiten erfasst.</p>'}
   ${st.period === 'month' || st.period === 'week' ? '<p class="note">Tipp: Tage antippen, um die gelesenen Bücher zu sehen.</p>' : ''}
-  ${est > 0 ? `<p class="note">Enthält geschätzte Seiten (${num(est)}) aus Büchern ohne Tages-Log, gleichmäßig über Start- bis Enddatum verteilt.</p>` : ''}
-  <h3 class="sec">Tempo</h3>
-  <div class="two-cards"><div class="tcard"><small>Am schnellsten</small>${pace(fastest)}</div><div class="tcard"><small>Am langsamsten</small>${pace(slowest)}</div></div>`;
+  ${Math.round(est) > 0 ? `<p class="note">Enthält geschätzte Seiten (${num(est)}) aus Büchern ohne Tages-Log, gleichmäßig über Start- bis Enddatum verteilt.</p>` : ''}
+  </div><div class="stbot"><h3 class="sec">Tempo</h3>
+  <div class="two-cards"><div class="tcard"><small>Am schnellsten</small>${pace(fastest)}</div><div class="tcard"><small>Am langsamsten</small>${pace(slowest)}</div></div></div></div>`;
 }
 
 /* ---------- Lesen ---------- */
@@ -259,7 +260,7 @@ export function readingView(S, entries) {
       ${ro ? '' : `<div class="inline"><input type="number" inputmode="numeric" min="0" ${pages ? `max="${pages}"` : ''} value="${lp || ''}" placeholder="Seite" aria-label="Aktuelle Seite" data-pg="${e.id}"><button class="btn" data-act="logpage" data-id="${e.id}">Eintragen</button><button class="btn ghost" data-act="open" data-id="${e.id}">Details</button><button class="btn ghost" data-act="abandonopen" data-id="${e.id}">Abbrechen</button></div>`}
     </div></div>`;
   }).join('') : `<div class="empty"><b>Gerade liest du nichts</b>Öffne ein Buch im Regal und setze den Status auf „Lese ich“.</div>`;
-  return `${header(S, 'Lesen', list.length + ' ' + (list.length === 1 ? 'Buch' : 'Bücher') + ' in Arbeit')}${body}`;
+  return `${header(S, 'Lesen', list.length + ' ' + (list.length === 1 ? 'Buch' : 'Bücher') + ' in Arbeit')}<div class="rdlist">${body}</div>`;
 }
 
 /* ---------- Buch-Detail ---------- */
