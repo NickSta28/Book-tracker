@@ -108,6 +108,7 @@ export function shelfShell(S, counts) {
     <div class="seg" role="group" aria-label="Ansicht"><button data-act="layout" data-v="shelf" aria-pressed="${S.layout === 'shelf'}">Regal</button><button data-act="layout" data-v="grid" aria-pressed="${S.layout === 'grid'}">Raster</button></div>
     <div class="toggles">${tg('paper', 'Papier')}${tg('ebook', 'E-Book')}${tg('audio', 'Hörbuch')}</div>
   </div>
+  ${S.layout === 'grid' ? `<div class="gridopts" role="group" aria-label="Raster-Optionen"><button class="opt" data-act="gridopt" data-v="compact" aria-pressed="${!!S.compact}">${ICON.check}Kompakt</button><button class="opt" data-act="gridopt" data-v="byYear" aria-pressed="${!!S.byYear}">${ICON.check}Nach Jahr</button></div>` : ''}
   <label class="search">${ICON.search}<span class="sr">Suche</span><input id="q" type="search" placeholder="Titel, Autor:in, ISBN" value="${esc(S.filter.q)}" autocomplete="off"></label>
   <div class="chips" role="group" aria-label="Status">${chip('all', 'Alle')}${counts.prize ? `<button class="chip prize" data-act="status" data-v="prize" aria-pressed="${S.filter.status === 'prize'}">${ICON.medal}Preise · ${counts.prize}</button>` : ''}${chip('reading', 'Lese ich')}${chip('finished', 'Gelesen')}${chip('shelf', 'Regal')}${chip('wishlist', 'Wunschliste')}${chip('abandoned', 'Abgebrochen')}</div>
   <div id="list"></div>`;
@@ -117,9 +118,7 @@ export function shelfList(S, entries, width) {
   if (!entries.length) {
     return `<div class="empty"><b>Noch nichts hier</b>${S.ub.length ? 'Kein Buch passt zu den Filtern.' : 'Tippe auf +, um das erste Buch zu erfassen oder deine Bookology-CSV zu importieren.'}</div>`;
   }
-  if (S.layout === 'grid') {
-    return `<div class="grid">${entries.map((e) => `<button class="card" data-act="open" data-id="${e.id}" aria-label="${esc(e.book.title)}">${coverHtml(e.book, false, true)}<div class="nm">${esc(e.book.title)}</div><div class="mt">${esc(metaLine(e))}</div></button>`).join('')}</div>`;
-  }
+  if (S.layout === 'grid') return gridList(S, entries);
   const own = S.viewUser === S.me.id, edit = own && S.deco.edit;
   const items = entries.map((e) => {
     const pages = Math.max(60, Math.min(900, e.book.pages || 250));
@@ -165,6 +164,38 @@ export function decoSheet(S, shelf) {
   </div></div>`;
 }
 const fmtMark = (f) => (f === 'ebook' ? `<span class="fm" title="E-Book">${ICON.ebook}</span>` : f === 'audio' ? `<span class="fm" title="Hörbuch">${ICON.audio}</span>` : '<span class="dot"></span>');
+// Raster: normal oder kompakt (nur Cover), optional nach Lesejahr gruppiert (Jahr des Lesedatums „Beendet“)
+const MON = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+function gridList(S, entries) {
+  const compact = !!S.compact;
+  const card = (e) => compact
+    ? `<button class="card" data-act="open" data-id="${e.id}" aria-label="${esc(e.book.title)}">${coverHtml(e.book, true, true)}</button>`
+    : `<button class="card" data-act="open" data-id="${e.id}" aria-label="${esc(e.book.title)}">${coverHtml(e.book, false, true)}<div class="nm">${esc(e.book.title)}</div><div class="mt">${esc(metaLine(e))}</div></button>`;
+  const cls = 'grid' + (compact ? ' compact' : '');
+  if (!S.byYear) return `<div class="${cls}">${entries.map(card).join('')}</div>`;
+  const groups = new Map();
+  for (const e of entries) {
+    const y = e.finished_at ? e.finished_at.slice(0, 4) : '';
+    if (!groups.has(y)) groups.set(y, []);
+    groups.get(y).push(e);
+  }
+  const years = [...groups.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : b.localeCompare(a)));
+  return years.map((y) => {
+    const list = groups.get(y).sort((a, b) => String(b.finished_at || '').localeCompare(String(a.finished_at || '')));
+    const pages = list.reduce((n, e) => n + (e.status === 'finished' ? e.book.pages || 0 : 0), 0);
+    const head = `<div class="yhead"><h2>${y || 'Ohne Lesedatum'}</h2><span>${list.length} ${list.length === 1 ? 'Buch' : 'Bücher'}${pages ? ' · ' + pages.toLocaleString('de-DE') + ' Seiten' : ''}</span></div>`;
+    if (!compact || !y) return head + `<div class="${cls}">${list.map(card).join('')}</div>`;
+    // kompakt: Monatsgruppen mit kleiner Marke
+    const months = [];
+    for (const e of list) {
+      const m = Number(e.finished_at.slice(5, 7)) - 1;
+      if (!months.length || months[months.length - 1].m !== m) months.push({ m, items: [] });
+      months[months.length - 1].items.push(e);
+    }
+    return head + `<div class="mgroups">${months.map((g) => `<div class="mgroup"><div class="mlabel">${MON[g.m] || ''}</div><div class="mcovers">${g.items.map(card).join('')}</div></div>`).join('')}</div>`;
+  }).join('');
+}
+
 function metaLine(e) {
   if (e.status === 'finished') return (e.rating ? '★'.repeat(e.rating) + ' · ' : '') + (e.book.pages || '?') + ' S.';
   if (e.status === 'reading') { return STATUS.reading + (e.book.pages ? ' · ' + e.progress + ' %' : ''); }

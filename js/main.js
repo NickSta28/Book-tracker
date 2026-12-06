@@ -20,7 +20,7 @@ const S = {
   cat: { author: {}, pub: {} }, favPubs: [], favFilter: '', pubMore: false, prizeKind: 'dbp', prizeYear: 0, prizeAll: false, phasesOpen: false
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(PREFS) || '{}').ui || {}); } catch { /* egal */ }
-const savePrefs = () => { try { localStorage.setItem(PREFS, JSON.stringify({ ui: { layout: S.layout, filter: { ...S.filter, q: '' }, tab: S.tab, stats: { ...S.stats, anchor: today() } } })); } catch { /* egal */ } };
+const savePrefs = () => { try { localStorage.setItem(PREFS, JSON.stringify({ ui: { layout: S.layout, compact: !!S.compact, byYear: !!S.byYear, filter: { ...S.filter, q: '' }, tab: S.tab, stats: { ...S.stats, anchor: today() } } })); } catch { /* egal */ } };
 
 /* ---------- Hilfen ---------- */
 let toastTimer;
@@ -506,6 +506,7 @@ document.addEventListener('click', (ev) => {
       case 'status': S.filter.status = v; savePrefs(); render(); break;
       case 'fmt': S.filter.formats[v] = !S.filter.formats[v]; savePrefs(); render(); break;
       case 'layout': S.layout = v; savePrefs(); render(); break;
+      case 'gridopt': S[v] = !S[v]; savePrefs(); render(); break;
       case 'period': S.stats.period = v; S.stats.anchor = today(); savePrefs(); render(); break;
       case 'colorby': S.stats.color = v; savePrefs(); render(); break;
       case 'prev': S.stats.anchor = shiftAnchor(S.stats.period, S.stats.anchor, -1); render(); break;

@@ -346,3 +346,25 @@ table.sm td,table.sm th{padding:5px 4px;border-bottom:1px solid var(--line);text
 .mid .rd .cover,.wide .rd .cover{width:86px}
 /* Coverraster auf dem iPad: feste Covergröße, mehr Spalten statt größerer Cover */
 .mid .grid,.wide .grid{grid-template-columns:repeat(auto-fill,minmax(150px,165px));gap:20px 14px}
+/* Raster-Optionen: Kompakt, Nach Jahr */
+.gridopts{display:flex;gap:8px;margin-top:10px}
+.opt{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--line2,#BFB5A1);background:none;font:600 13px var(--sans);color:var(--ink)}
+.opt svg{width:13px;height:13px;display:none}
+.opt[aria-pressed=true]{background:var(--green);border-color:var(--green);color:var(--paper)}
+.opt[aria-pressed=true] svg{display:block}
+.grid.compact{grid-template-columns:repeat(auto-fill,var(--cw,62px));gap:10px 7px;justify-content:start}
+.grid.compact .cover,.mcovers .cover{padding:6px 5px}
+.grid.compact .cover .ct,.mcovers .cover .ct{font-size:8.5px}
+.grid.compact .stamp,.mcovers .stamp{width:26px;height:26px;font-size:5.5px;right:-3px;bottom:6px}
+.grid.compact .stamp.l3,.mcovers .stamp.l3{font-size:4.8px}
+.yhead{display:flex;align-items:baseline;gap:12px;margin:24px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.yhead:first-child{margin-top:14px}
+.yhead h2{margin:0;font-size:24px}
+.yhead span{font:500 13px var(--sans);color:var(--muted)}
+.yhead + .grid{margin-top:0}
+.mgroups{display:flex;flex-wrap:wrap;align-items:flex-start;gap:14px 18px}
+.mlabel{font:700 10.5px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.mcovers{display:flex;flex-wrap:wrap;gap:7px}
+.mcovers .card{width:var(--cw,62px)}
+.mid,.wide{--cw:76px}
+.opt svg{fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
