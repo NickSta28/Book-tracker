@@ -152,7 +152,7 @@ export function shelfList(S, entries, width) {
   };
   const bar = own ? `<div class="deco-bar">${edit ? '<span>Je Fach ein Objekt. „+ Deko“ stellt eins hinein; Objekt antippen zum Verschieben, Entfernen oder Verankern.</span>' : '<span></span>'}<button class="lnk" data-act="decoedit">${edit ? 'Fertig' : 'Regal dekorieren'}</button></div>` : '';
   return bar + rows.map((r, i) => `<div class="shelf-row"><div class="books">${r.cells.map(cell).join('')}</div><div class="board"></div>${ctl(i)}</div>`).join('') +
-    `<p class="note">Rückenfarbe aus dem Cover, Dicke nach Seitenzahl, rotes Lesezeichen = lese ich gerade. Unten am Rücken: ○ Papier, Tablet = E-Book, Kopfhörer = Hörbuch, Gold = Deutscher Buchpreis.</p>`;
+    `<p class="note">Rückenfarbe aus dem Cover, Dicke nach Seitenzahl, rotes Lesezeichen = lese ich gerade. Unten am Rücken: ○ Papier, Tablet = E-Book, Kopfhörer = Hörbuch, Gold = Literaturpreis.</p>`;
 }
 export function decoSheet(S, shelf) {
   const m = S.deco.addMode;
@@ -273,7 +273,7 @@ export function bookSheet(S, e) {
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
   const cats = [...new Set(S.ub.map((u) => u.category).filter(Boolean))];
   const dis = ro ? 'disabled' : '';
-  return `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Buchdetails" data-stop>
+  return `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Buchdetails" data-stop data-dock>
     <div class="sheet-head"><span style="width:44px"></span><span class="grab"></span><button class="icon-btn" style="border:0" data-act="closeSheet" aria-label="Schließen">${ICON.close}</button></div>
     <div class="row hero">${coverHtml(b, false, true)}<div style="min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px">
       <span class="pill" style="align-self:flex-start;background:${stBg}">${STATUS[e.status]}</span>
@@ -375,7 +375,7 @@ export function previewSheet(S, pv) {
   const desc = info.description;
   const meta = [info.publisher || it.publisher, info.year || it.year].filter(Boolean).join(' · ');
   const back = pv.back ? `<button class="backbtn" data-act="catback">‹ Zurück</button>` : '<span style="width:44px"></span>';
-  return `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Vorschau" data-stop>
+  return `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Vorschau" data-stop data-dock>
     <div class="sheet-head">${back}<span class="grab"></span><button class="icon-btn" style="border:0" data-act="closeSheet" aria-label="Schließen">${ICON.close}</button></div>
     <div class="row hero"><div class="cover-wrap">${catCover({ ...it, title })}${stampHtml(pz)}</div><div style="min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px">
       <span class="pill" style="align-self:flex-start;background:var(--muted)">Vorschau</span>

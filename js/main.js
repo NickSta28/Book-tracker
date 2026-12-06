@@ -52,7 +52,28 @@ function filtered() {
 }
 
 /* ---------- Rendern ---------- */
+/* ---------- Layout: iPhone (schmal), iPad hoch (mid), iPad quer (wide, Seitenleiste + Detailspalte) ---------- */
+let LAY = '';
+const layoutFor = (w) => (w >= 1000 ? 'wide' : w >= 700 ? 'mid' : '');
+const paneTab = () => LAY === 'wide' && (S.tab === 'shelf' || S.tab === 'reco');
+function applyLayout() {
+  LAY = layoutFor(window.innerWidth);
+  const r = document.documentElement;
+  r.classList.toggle('wide', LAY === 'wide'); r.classList.toggle('mid', LAY === 'mid');
+  r.classList.toggle('haspane', paneTab());
+}
+// Buchdetail/Vorschau im Querformat als feste rechte Spalte statt als Blatt
+function syncDock() {
+  const layer = $('#layer'), dockable = !!$('#layer .sheet[data-dock]');
+  const dock = dockable && paneTab();
+  layer.classList.toggle('dock', dock);
+  document.body.style.overflow = $('#layer .sheet') && !dock ? 'hidden' : '';
+  document.querySelectorAll('[data-act=open].sel').forEach((x) => x.classList.remove('sel'));
+  if (dock && S.openId) document.querySelectorAll(`[data-act=open][data-id="${S.openId}"]`).forEach((x) => x.classList.add('sel'));
+}
+
 function render() {
+  applyLayout();
   const app = $('#app');
   if (!api.isLoggedIn()) { app.innerHTML = V.loginView(S.loginError, S.loginBusy, S.loginEmail); return; }
   if (!S.loaded) { app.innerHTML = '<p class="empty">Lädt …</p>'; return; }
@@ -69,14 +90,16 @@ function render() {
     if (S.filter.status === 'prize' && !counts.prize) S.filter.status = 'all';
     html = V.shelfShell(S, counts);
   }
-  app.innerHTML = html + V.navView(S.tab) + (ro() ? '' : V.fabView());
+  const hint = paneTab() ? `<div class="panehint">${S.tab === 'shelf' ? 'Tippe auf ein Buch, um es hier zu öffnen.' : 'Tippe auf einen Titel für die Vorschau.'}</div>` : '';
+  app.innerHTML = html + V.navView(S.tab) + (ro() || LAY ? '' : V.fabView()) + hint;
   if (S.tab === 'shelf') renderList();
+  syncDock();
   window.scrollTo(0, y);
   scheduleColors();
 }
 function renderList() {
   const box = $('#list'); if (!box) return;
-  const width = Math.min($('#app').clientWidth, 560) - 36 - 12;
+  const width = (box.clientWidth || Math.min($('#app').clientWidth, 560) - 36) - 12;
   box.innerHTML = V.shelfList(S, filtered(), width);
 }
 let openSheetEl = null;
@@ -89,16 +112,16 @@ function openSheet(html) {
     [...sheet.children].filter((c) => !c.classList.contains('sheet-head')).forEach((c) => body.appendChild(c));
     sheet.appendChild(body); openSheetEl = body;
   }
-  document.body.style.overflow = 'hidden';
+  syncDock();
 }
-function closeSheet() { S.preview = null; stopScanner(); $('#layer').innerHTML = ''; openSheetEl = null; S.add.busy = false; S.openId = null; document.body.style.overflow = ''; }
+function closeSheet() { S.preview = null; stopScanner(); $('#layer').innerHTML = ''; openSheetEl = null; S.add.busy = false; S.openId = null; syncDock(); }
 function openAbandon(e) {
   const tracked = S.logs.some((l) => l.user_book_id === e.id && l.page_to > 0);
   openSheet(V.abandonSheet(S, e, lastPage(S.logs, e.id), tracked));
 }
 function openBook(id) {
   const e = entries().find((x) => x.id === id); if (!e) return;
-  const top = openSheetEl ? openSheetEl.scrollTop : 0;
+  const top = openSheetEl && S.openId === id ? openSheetEl.scrollTop : 0;
   if (S.openId !== id) S.pubMore = false;
   S.openId = id; openSheet(V.bookSheet(S, e));
   if (openSheetEl) openSheetEl.scrollTop = top;
@@ -476,7 +499,7 @@ document.addEventListener('click', (ev) => {
   const act = el.dataset.act, v = el.dataset.v, id = el.dataset.id;
   guard(async () => {
     switch (act) {
-      case 'tab': S.tab = el.dataset.tab; savePrefs(); render(); window.scrollTo(0, 0); break;
+      case 'tab': if ($('#layer').classList.contains('dock')) closeSheet(); S.tab = el.dataset.tab; savePrefs(); render(); window.scrollTo(0, 0); break;
       case 'status': S.filter.status = v; savePrefs(); render(); break;
       case 'fmt': S.filter.formats[v] = !S.filter.formats[v]; savePrefs(); render(); break;
       case 'layout': S.layout = v; savePrefs(); render(); break;
@@ -698,7 +721,11 @@ document.addEventListener('input', debounce((ev) => {
   if (ev.target.id === 'q') { S.filter.q = ev.target.value; renderList(); }
 }, 150));
 
-window.addEventListener('resize', debounce(() => { if (S.loaded && S.tab === 'shelf' && S.layout === 'shelf') renderList(); }, 200));
+window.addEventListener('resize', debounce(() => {
+  if (!S.loaded) return;
+  if (layoutFor(window.innerWidth) !== LAY) render(); // Drehen: Seitenleiste/Spalte neu aufbauen
+  else if (S.tab === 'shelf' && S.layout === 'shelf') renderList();
+}, 200));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 boot();

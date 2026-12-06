@@ -306,3 +306,30 @@ table.sm td,table.sm th{padding:5px 4px;border-bottom:1px solid var(--line);text
 
 .seg.kinds{display:flex;margin-top:12px}.seg.kinds button{flex:1;white-space:nowrap;padding:0 8px}
 .card .stamp.l3{font-size:6.5px}
+
+/* ===== iPad ===== */
+:root{--side:208px;--pane:min(440px,39vw)}
+.panehint{display:none}
+/* Hochformat (mid): breitere Spalte, Blätter als mittiges Fenster */
+.mid #app{max-width:780px;padding-left:28px;padding-right:28px}
+.mid .nav-in{max-width:620px}
+.mid .scrim,.wide .scrim{align-items:center;padding:24px}
+.mid .sheet,.wide .sheet{max-width:640px;max-height:88dvh;border-radius:20px}
+.mid .grab,.wide .grab{visibility:hidden}
+/* Querformat (wide): Seitenleiste links */
+.wide #app{max-width:none;margin:0 0 0 var(--side);padding:calc(env(safe-area-inset-top) + 22px) 32px 48px}
+.wide:not(.haspane) #app{padding-left:max(32px,calc((100vw - var(--side) - 880px) / 2));padding-right:max(32px,calc((100vw - var(--side) - 880px) / 2))}
+.wide.haspane #app{margin-right:var(--pane)}
+.wide .nav{top:0;right:auto;width:var(--side);border-top:0;border-right:1px solid var(--line)}
+.wide .nav-in{max-width:none;height:100%;flex-direction:column;justify-content:flex-start;gap:4px;padding:calc(env(safe-area-inset-top) + 26px) 12px 20px}
+.wide .nav-in::before{content:'Bücher';font:700 24px/1 var(--serif);color:var(--ink);padding:0 12px 22px}
+.wide .nav button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:46px;padding:0 12px;border-radius:10px;font-size:15px}
+.wide .nav button[aria-current=page]{background:var(--paper2)}
+.wide .nav button[aria-current=page]::before{content:none}
+/* Querformat: Detailspalte rechts (Buch, Vorschau) */
+.wide.haspane .panehint{display:flex;position:fixed;top:0;right:0;bottom:0;width:var(--pane);border-left:1px solid var(--line);align-items:center;justify-content:center;padding:40px;text-align:center;color:var(--muted);font:500 14px/1.5 var(--sans);z-index:5}
+.wide #layer.dock .scrim{left:auto;width:var(--pane);padding:0;background:var(--paper);align-items:stretch;z-index:15;touch-action:auto}
+.wide #layer.dock .sheet{max-width:none;max-height:none;height:100%;border-radius:0;border-left:1px solid var(--line)}
+.wide #layer.dock .sheet-head{padding-top:calc(env(safe-area-inset-top) + 10px)}
+.wide #layer.dock .grab{display:none}
+[data-act=open].sel{outline:3px solid var(--green);outline-offset:2px}
