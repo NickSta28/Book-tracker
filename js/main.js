@@ -60,13 +60,17 @@ function applyLayout() {
   LAY = layoutFor(window.innerWidth);
   const r = document.documentElement;
   r.classList.toggle('wide', LAY === 'wide'); r.classList.toggle('mid', LAY === 'mid');
-  r.classList.toggle('haspane', paneTab());
 }
 // Buchdetail/Vorschau im Querformat als feste rechte Spalte statt als Blatt
 function syncDock() {
   const layer = $('#layer'), dockable = !!$('#layer .sheet[data-dock]');
   const dock = dockable && paneTab();
   layer.classList.toggle('dock', dock);
+  // Detailspalte erst, wenn ein Buch offen ist; vorher nutzt der Inhalt die volle Breite
+  const r = document.documentElement, had = r.classList.contains('haspane');
+  r.classList.toggle('haspane', dock);
+  if (had !== dock && S.tab === 'shelf' && S.layout === 'shelf') renderList();
+  if (dock && !had) { layer.classList.add('enter'); setTimeout(() => layer.classList.remove('enter'), 300); }
   document.body.style.overflow = $('#layer .sheet') && !dock ? 'hidden' : '';
   document.querySelectorAll('[data-act=open].sel').forEach((x) => x.classList.remove('sel'));
   if (dock && S.openId) document.querySelectorAll(`[data-act=open][data-id="${S.openId}"]`).forEach((x) => x.classList.add('sel'));
@@ -90,8 +94,7 @@ function render() {
     if (S.filter.status === 'prize' && !counts.prize) S.filter.status = 'all';
     html = V.shelfShell(S, counts);
   }
-  const hint = paneTab() ? `<div class="panehint">${S.tab === 'shelf' ? 'Tippe auf ein Buch, um es hier zu öffnen.' : 'Tippe auf einen Titel für die Vorschau.'}</div>` : '';
-  app.innerHTML = html + V.navView(S.tab) + (ro() || LAY ? '' : V.fabView()) + hint;
+  app.innerHTML = html + V.navView(S.tab) + (ro() || LAY ? '' : V.fabView());
   if (S.tab === 'shelf') renderList();
   syncDock();
   window.scrollTo(0, y);

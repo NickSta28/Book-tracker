@@ -309,7 +309,6 @@ table.sm td,table.sm th{padding:5px 4px;border-bottom:1px solid var(--line);text
 
 /* ===== iPad ===== */
 :root{--side:84px;--pane:clamp(460px,47vw,600px)}
-.panehint{display:none}
 /* Hochformat (mid): breitere Spalte, Blätter als mittiges Fenster */
 .mid #app{max-width:820px;padding-left:28px;padding-right:28px}
 .mid .nav-in{max-width:620px}
@@ -323,10 +322,12 @@ table.sm td,table.sm th{padding:5px 4px;border-bottom:1px solid var(--line);text
 .wide .nav{top:0;right:auto;width:var(--side);border-top:0;border-right:1px solid var(--line)}
 .wide .nav-in{max-width:none;height:100%;flex-direction:column;justify-content:flex-start;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top) + 18px) 6px 20px}
 .wide .nav button{min-width:0;width:72px;min-height:64px;padding:0;font-size:10.5px;border-radius:12px}
+.wide .nav button[aria-current=page]{background:color-mix(in srgb,var(--green) 14%,transparent)}
 /* Querformat: Detailspalte rechts (Buch, Vorschau) */
-.wide.haspane .panehint{display:flex;position:fixed;top:0;right:0;bottom:0;width:var(--pane);border-left:1px solid var(--line);align-items:center;justify-content:center;padding:40px;text-align:center;color:var(--muted);font:500 14px/1.5 var(--sans);z-index:5}
 .wide #layer.dock .scrim{left:auto;width:var(--pane);padding:0;background:var(--paper);align-items:stretch;z-index:15;touch-action:auto}
 .wide #layer.dock .sheet{max-width:none;max-height:none;height:100%;border-radius:0;border-left:1px solid var(--line)}
+.wide #layer.dock.enter .sheet{animation:panein .22s ease-out}
+@keyframes panein{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
 .wide #layer.dock .sheet-head{padding-top:calc(env(safe-area-inset-top) + 10px)}
 .wide #layer.dock .sheet-body{padding-left:28px;padding-right:28px}
 .wide #layer.dock .hero .cover-wrap{width:150px}
