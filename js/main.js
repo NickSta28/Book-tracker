@@ -1,6 +1,6 @@
 // Hauptprogramm: Zustand, Daten laden, Aktionen
 import * as api from './api.js';
-import { $, $$, esc, today, addDays, sleep, debounce, extractIsbns, normalizeIsbn, isbn13Valid, download, rgbToHex, num } from './util.js';
+import { $, $$, esc, today, addDays, sleep, debounce, extractIsbns, normalizeIsbn, isbn13Valid, download, rgbToHex, num, deDate } from './util.js';
 import { parseCsv, fromBookology, toCsv } from './csv.js';
 import { shiftAnchor, lastPage, dailyMap } from './stats.js';
 import { startScanner, stopScanner, decodePhoto, beep } from './scan.js';
@@ -299,6 +299,24 @@ function setUb(row) {
 async function patchEntry(id, values) {
   const [row] = await api.patch('user_books', { id: 'eq.' + id }, values); setUb(row); return row;
 }
+// Lese-Eintrag löschen; der folgende Eintrag bekommt seine gelesenen Seiten neu berechnet
+async function deleteLog(logId) {
+  const l = S.logs.find((x) => x.id === logId); if (!l) return null;
+  const e = entries().find((x) => x.id === l.user_book_id); if (!e) return null;
+  await api.remove('reading_logs', { id: 'eq.' + logId });
+  S.logs = S.logs.filter((x) => x.id !== logId);
+  const mine = S.logs.filter((x) => x.user_book_id === e.id).sort((a, b) => (a.log_date < b.log_date ? -1 : 1));
+  const next = mine.find((x) => x.log_date > l.log_date);
+  if (next) {
+    const prev = mine.filter((x) => x.log_date < next.log_date).pop();
+    const pr = Math.max(0, next.page_to - (prev ? prev.page_to : 0));
+    if (pr !== next.pages_read) { const [row] = await api.patch('reading_logs', { id: 'eq.' + next.id }, { pages_read: pr }); const i = S.logs.findIndex((x) => x.id === next.id); if (i >= 0) S.logs[i] = row; }
+  }
+  return e;
+}
+// „Gelesen“ zurücknehmen: wieder „Lese ich“, Enddatum weg
+async function unfinish(id) { await patchEntry(id, { status: 'reading', finished_at: null }); }
+
 async function saveLog(id, pageTo, date = today()) {
   const e = entries().find((x) => x.id === id); if (!e) return;
   const pages = e.book.pages || 0;
@@ -590,6 +608,25 @@ document.addEventListener('click', (ev) => {
         const target = el.dataset.n === 'done' ? (e.book.pages || cur) : cur + Number(el.dataset.n);
         await saveLog(e.id, target); render(); openBook(e.id); break;
       }
+      case 'alllogs': S.allLogs = id; openBook(id); break;
+      case 'dellog': {
+        if (ro()) break;
+        const l = S.logs.find((x) => x.id === id); if (!l) break;
+        if (!window.confirm(`Lese-Eintrag vom ${deDate(l.log_date)} (bis Seite ${l.page_to}, +${l.pages_read} S.) löschen?`)) break;
+        const e = await deleteLog(id); if (!e) break;
+        const pages = e.book.pages || 0;
+        const stillDone = pages && S.logs.some((x) => x.user_book_id === e.id && x.page_to >= pages);
+        if (e.status === 'finished' && pages && !stillDone && window.confirm('Damit ist das Buch nicht mehr zu Ende gelesen. Status wieder auf „Lese ich“ setzen?')) await unfinish(e.id);
+        toast('Eintrag gelöscht.'); render(); openBook(e.id); break;
+      }
+      case 'unfinish': {
+        const e = entries().find((x) => x.id === id); if (!e || ro()) break;
+        if (!window.confirm('„Gelesen“ zurücknehmen? Das Buch steht dann wieder auf „Lese ich“, das Enddatum wird entfernt.')) break;
+        await unfinish(id);
+        const last = S.logs.filter((x) => x.user_book_id === id).sort((a, b) => (a.log_date < b.log_date ? 1 : -1))[0];
+        if (last && e.book.pages && last.page_to >= e.book.pages && window.confirm(`Auch den letzten Lese-Eintrag vom ${deDate(last.log_date)} (bis Seite ${last.page_to}) löschen?`)) await deleteLog(last.id);
+        toast('Wieder auf „Lese ich“.'); render(); openBook(id); break;
+      }
       case 'delentry': {
         if (!window.confirm('Dieses Buch aus deiner Bibliothek entfernen? Leselogs dazu werden ebenfalls gelöscht.')) break;
         await api.remove('user_books', { id: 'eq.' + id });
@@ -627,6 +664,7 @@ document.addEventListener('submit', (ev) => {
         purchase_date: val('purchase_date'), category: val('category'), reading_series: val('reading_series'), notes: val('notes')
       };
       if (upd.status === 'finished' && !upd.finished_at) upd.finished_at = today();
+      if (upd.status === 'reading' || upd.status === 'shelf' || upd.status === 'wishlist') upd.finished_at = null; // kein Enddatum ohne Abschluss
       if ((upd.status === 'reading' || upd.status === 'finished') && !upd.started_at) upd.started_at = upd.finished_at || today();
       await patchEntry(id, upd);
       const bk = { title: val('b_title') || e.book.title, subtitle: val('b_subtitle'), authors: val('b_authors'), pages: val('b_pages') ? Number(val('b_pages')) : null, pub_year: val('b_year') ? Number(val('b_year')) : null, publisher: val('b_publisher'), description: val('b_description') };

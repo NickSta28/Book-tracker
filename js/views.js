@@ -32,6 +32,7 @@ const ICON = {
   user: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   ebook: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M11 17.5h2"/></svg>',
   audio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/></svg>',
   medal: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5.5"/><path d="M8.5 13.5L7 21l5-2.5 5 2.5-1.5-7.5"/></svg>',
@@ -323,7 +324,8 @@ export function bookSheet(S, e) {
       <p class="sub">Aktuell auf Seite ${lp}${pages ? ' von ' + pages : ''}</p>
       <div class="inline"><input id="logpg" type="number" inputmode="numeric" min="0" ${pages ? `max="${pages}"` : ''} value="${lp || ''}" aria-label="Aktuelle Seite" placeholder="Seite"><button class="btn" data-act="sheetlog" data-id="${e.id}">Eintragen</button></div>
       <div class="quick">${[10, 25, 50].map((n) => `<button data-act="quicklog" data-n="${n}">+${n}</button>`).join('')}<button data-act="quicklog" data-n="done">Fertig</button>${e.status === 'reading' ? `<button data-act="abandonopen" data-id="${e.id}">Abbrechen</button>` : ''}</div>` : ''}
-    ${logs.length ? `<h3 class="sec">Verlauf</h3>${logs.slice(0, 6).map((l) => `<div class="logrow"><span>${deDate(l.log_date)}</span><span>+${l.pages_read} S.</span><span>bis Seite ${l.page_to}</span></div>`).join('')}` : ''}
+    ${logs.length ? `<h3 class="sec">Verlauf</h3>${logs.slice(0, S.allLogs === e.id ? logs.length : 6).map((l) => `<div class="logrow"><span>${deDate(l.log_date)}</span><span>+${l.pages_read} S.</span><span>bis Seite ${l.page_to}</span>${ro ? '' : `<button class="logdel" data-act="dellog" data-id="${l.id}" aria-label="Eintrag vom ${deDate(l.log_date)} löschen">${ICON.trash}</button>`}</div>`).join('')}${logs.length > 6 && S.allLogs !== e.id ? `<button class="linkbtn" data-act="alllogs" data-id="${e.id}">Alle ${logs.length} Einträge anzeigen</button>` : ''}` : ''}
+    ${!ro && e.status === 'finished' ? `<button class="linkbtn undo" data-act="unfinish" data-id="${e.id}">Doch nicht fertig? „Gelesen“ zurücknehmen</button>` : ''}
 
     <h3 class="sec">Mein Eintrag</h3>
     <form class="form" data-form="entry" data-id="${e.id}">

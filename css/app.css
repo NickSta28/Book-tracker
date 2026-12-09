@@ -368,3 +368,9 @@ table.sm td,table.sm th{padding:5px 4px;border-bottom:1px solid var(--line);text
 .mcovers .card{width:var(--cw,62px)}
 .mid,.wide{--cw:76px}
 .opt svg{fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.logrow{align-items:center;gap:10px}
+.logrow>span:first-child{flex:1}
+.logdel{width:36px;height:36px;margin:-6px -8px -6px 0;border:0;background:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;border-radius:18px}
+.logdel svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.logdel:active{background:var(--paper2);color:var(--red)}
+.linkbtn.undo{margin-top:14px}
